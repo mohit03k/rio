@@ -11,6 +11,7 @@ import { LoginPrompt } from "./components/LoginPrompt.js";
 import { loadApiKey, saveApiKey } from "./components/utils/auth.js";
 import { SessionStore } from "core/session/SessionStore";
 import { attachReferences } from "./components/utils/filemenu.js";
+import { DEFAULT_SYSTEM_PROMPT } from "core/agent/systemPrompt"
 
 const TOOLS = [readTool, writeTool, editTool, bashTool, grepTool, findTool, lsTool];
 
@@ -53,7 +54,7 @@ type AppProps = {
 export default function App({ initialSession }: AppProps) {
 	const { exit } = useApp();
 	const [currentModel, setCurrentModel] = useState(() => initialSession?.header.model ?? "qwen/qwen3.8-27b");
-	const [session, setSession] = useState(() => initialSession ?? SessionStore.create(process.cwd(), "openrouter", currentModel))
+	const [session, setSession] = useState(() => initialSession ?? SessionStore.create(process.cwd(), "openrouter", currentModel, DEFAULT_SYSTEM_PROMPT))
 	const [entries, setEntries] = useState<ChatEntry[]>(() => restoreMessage(session.getMessages()));
 	const [loginOpen, setLoginOpen] = useState(false);
 	const [isRunning, setIsRunning] = useState(false);
@@ -119,6 +120,9 @@ export default function App({ initialSession }: AppProps) {
 				provider: getProvider(session.header.provider),
 				signal: controller.signal,
 				model: currentModel,
+				...(session.header.system !== undefined
+					? { system: session.header.system }
+					: {}),
 				tools: TOOLS,
 				messages: nextMessages, // the loop directly push the tool call assistant messages. directly this nextMessages array
 				onEvent(event) {
@@ -183,7 +187,7 @@ export default function App({ initialSession }: AppProps) {
 		newSession: () => {
 			if (running.current) return;
 			// creates new session
-			setSession(SessionStore.create(process.cwd(), "openrouter", currentModel))
+			setSession(SessionStore.create(process.cwd(), "openrouter", currentModel, DEFAULT_SYSTEM_PROMPT))
 			setEntries([])
 		},
 		selectModel: (model: string) => {
@@ -196,7 +200,8 @@ export default function App({ initialSession }: AppProps) {
 				SessionStore.create(
 					process.cwd(),
 					"openrouter",
-					model,))
+					model,
+					DEFAULT_SYSTEM_PROMPT,))
 		},
 	}), [exit, currentModel, session]);
 

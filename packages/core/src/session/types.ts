@@ -8,6 +8,7 @@ export type SessionHeader = { // created in starting of every converstaion chat 
   provider: string; // openrouter, claude, openai, etc
   model: string; // qwen/qwen-3.8-27b
   createdAt: string;
+  system?: string
 }
 
 

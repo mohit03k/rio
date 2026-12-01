@@ -5,6 +5,7 @@ import { realpathSync } from "node:fs";
 
 import { SessionStore } from "core/session/SessionStore";
 import App from "./app.js";
+import { DEFAULT_SYSTEM_PROMPT } from "core/agent/systemPrompt";
 
 const { values } = parseArgs({ // before starting the tui. see if any args are passed in the cli
 	options: {
@@ -43,6 +44,7 @@ function main() {
 			cwd,
 			"groq",
 			"qwen/qwen3.8-27b",
+			DEFAULT_SYSTEM_PROMPT,
 		);
 
 	if (session.header.cwd !== cwd) {

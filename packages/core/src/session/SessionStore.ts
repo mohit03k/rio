@@ -21,6 +21,7 @@ export class SessionStore {
     cwd: string,
     provider: string,
     model: string,
+    system?: string
   ): SessionStore {
     const directory = realpathSync(cwd);
 
@@ -32,6 +33,7 @@ export class SessionStore {
       provider,
       model,
       createdAt: new Date().toISOString(),
+      ...(system !== undefined ? { system } : {}),
     };
 
     const filepath = join(
