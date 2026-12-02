@@ -1,6 +1,6 @@
-import { Box, Text, useApp } from "ink";
+import { Box, Static, Text, useApp, useStdout } from "ink";
 import BigText from "ink-big-text";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Message } from "ai/types/provider";
 import { getProvider } from "ai/providers";
 import { runLoop } from "core/agent/loop";
@@ -22,7 +22,48 @@ type ChatEntry = { // to show in tui. what currently the agent is doing high lev
 	id: string;
 	kind: entryKind;
 	text: string;
+	pending?: boolean;
 };
+
+function renderEntry(entry: ChatEntry) {
+	const lines = entry.text.trimEnd().split("\n");
+	const firstLine = lines[0];
+	const outputLines = lines.slice(1);
+
+	const firstOutputLine = outputLines.find(
+		(line) => line.trim() !== ""
+	);
+	const remaining = Math.max(0, outputLines.length - (firstOutputLine ? 1 : 0));
+
+	return entry.kind === "user" ? (
+		<InputHistory key={entry.id} prompt={entry.text} />
+	) : (
+		<Box key={entry.id} flexDirection="column" marginBottom={1}>
+			{entry.kind === "error" && <Text bold color={"red"}>
+				{entry.kind}
+			</Text>}
+			{entry.kind === "tool" ? (
+				<Box flexDirection="column">
+					<Text bold color="white">{firstLine}</Text>
+
+					{firstOutputLine !== undefined && (
+						<Box paddingLeft={2} flexDirection="column">
+							<Text dimColor wrap="truncate">
+								{firstOutputLine}
+							</Text>
+
+							{remaining > 0 && (
+								<Text dimColor>+{remaining} lines</Text>
+							)}
+						</Box>
+					)}
+				</Box>
+			) : (
+				<Text>{entry.text}</Text>
+			)}
+		</Box>
+	);
+}
 
 function restoreMessage(messages: Message[]) {
 	const entries: ChatEntry[] = []
@@ -54,6 +95,13 @@ type AppProps = {
 
 export default function App({ initialSession }: AppProps) {
 	const { exit } = useApp();
+	const { stdout } = useStdout();
+	const [terminalWidth, setTerminalWidth] = useState(stdout.columns || 80);
+	useEffect(() => {
+		const resize = () => setTerminalWidth(stdout.columns || 80);
+		stdout.on("resize", resize);
+		return () => { stdout.off("resize", resize); };
+	}, [stdout]);
 	const [currentModel, setCurrentModel] = useState(() => initialSession?.header.model ?? "qwen/qwen3.8-27b");
 	const [session, setSession] = useState(() => initialSession ?? SessionStore.create(process.cwd(), "groq", currentModel, DEFAULT_SYSTEM_PROMPT))
 	const [entries, setEntries] = useState<ChatEntry[]>(() => restoreMessage(session.getMessages()));
@@ -64,15 +112,15 @@ export default function App({ initialSession }: AppProps) {
 	const activeController = useRef<AbortController | null>(null);
 	const running = useRef(false);
 
-	function addEntry(kind: entryKind, text: string) {
+	function addEntry(kind: entryKind, text: string, pending = false) {
 		const id = crypto.randomUUID();
-		setEntries(previous => [...previous, { id, kind, text }]);
+		setEntries(previous => [...previous, { id, kind, text, pending }]);
 		return id;
 	}
 
-	function updateEntry(id: string, text: string) {
+	function updateEntry(id: string, text: string, pending = false) {
 		setEntries(previous => previous.map(entry =>
-			entry.id === id ? { ...entry, text } : entry,
+			entry.id === id ? { ...entry, text, pending } : entry,
 		));
 	}
 
@@ -135,9 +183,9 @@ export default function App({ initialSession }: AppProps) {
 						assistantText += event.text; // llm assistant sent back some text
 						// every single run assistantId is added to entries. and on every agent event on same run updates the assistantText
 						if (assistantId === undefined) {
-							assistantId = addEntry("assistant", assistantText);
+							assistantId = addEntry("assistant", assistantText, true);
 						} else {
-							updateEntry(assistantId, assistantText);
+							updateEntry(assistantId, assistantText, true);
 						}
 					} else if (event.type === "turn_end") {
 						const finalText = event.message.content // on turn end of llm response join all the text
@@ -155,7 +203,7 @@ export default function App({ initialSession }: AppProps) {
 						assistantId = undefined;
 						assistantText = "";
 					} else if (event.type === "tool_start") { // some tool was called
-						const id = addEntry("tool", `${event.call.name}: running...`);
+						const id = addEntry("tool", `${event.call.name}: running...`, true);
 						toolEntries.set(event.call.id, id);
 					} else if (event.type === "tool_end") { // tool calling ended
 						// get the particular tool call that was in running phase. to update its entry with status
@@ -176,6 +224,14 @@ export default function App({ initialSession }: AppProps) {
 				addEntry("error", error instanceof Error ? error.message : String(error));
 			}
 		} finally {
+			// Freeze partial responses too, so errors/cancellation don't leave live history.
+			setEntries(previous => previous.map(entry => {
+				if (!entry.pending) return entry;
+				const text = entry.kind === "tool"
+					? entry.text.replace("running...", controller.signal.aborted ? "cancelled" : "failed")
+					: entry.text;
+				return { ...entry, text, pending: false };
+			}));
 			activeController.current = null; // finally after loop function empty the  controller again
 			running.current = false;
 			setIsRunning(false);
@@ -268,51 +324,22 @@ export default function App({ initialSession }: AppProps) {
 		activeController.current?.abort();
 	}
 
+	// Only the completed prefix can be printed permanently, preserving message order.
+	const firstPending = entries.findIndex(entry => entry.pending);
+	const boundary = firstPending === -1 ? entries.length : firstPending;
+	const completedEntries = entries.slice(0, boundary);
+	const liveEntries = entries.slice(boundary);
+
 	return (
 		<Box flexDirection="column">
-			<Box marginLeft={1}>
-				<BigText text="Rio" font="tiny" colors={["gray"]} />
-			</Box>
-			{entries.map((entry) => {
-				const lines = entry.text.trimEnd().split("\n");
-				const firstLine = lines[0];
-				const outputLines = lines.slice(1);
-
-				const firstOutputLine = outputLines.find(
-					(line) => line.trim() !== ""
-				);
-				const remaining = Math.max(0, outputLines.length - (firstOutputLine ? 1 : 0));
-
-				return entry.kind === "user" ? (
-					<InputHistory key={entry.id} prompt={entry.text} />
-				) : (
-					<Box key={entry.id} flexDirection="column" marginBottom={1}>
-						{entry.kind === "error" && <Text bold color={"red"}>
-							{entry.kind}
-						</Text>}
-						{entry.kind === "tool" ? (
-							<Box flexDirection="column">
-								<Text bold color="white">{firstLine}</Text>
-
-								{firstOutputLine !== undefined && (
-									<Box paddingLeft={2} flexDirection="column">
-										<Text dimColor wrap="truncate">
-											{firstOutputLine}
-										</Text>
-
-										{remaining > 0 && (
-											<Text dimColor>+{remaining} lines</Text>
-										)}
-									</Box>
-								)}
-							</Box>
-						) : (
-							<Text>{entry.text}</Text>
-						)}
+			<Static key={session.header.id} style={{ width: terminalWidth }} items={[null, ...completedEntries]}>
+				{entry => entry === null ? (
+					<Box key="banner" marginLeft={1}>
+						<BigText text="Rio" font="tiny" colors={["gray"]} />
 					</Box>
-				);
-			})
-			}
+				) : renderEntry(entry)}
+			</Static>
+			{liveEntries.map(renderEntry)}
 			{isRunning && <Text dimColor>Working...</Text>}
 			{
 				loginOpen ? (

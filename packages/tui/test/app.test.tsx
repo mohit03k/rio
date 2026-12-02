@@ -1,9 +1,11 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { render } from "ink";
 import { PassThrough } from "node:stream";
 import { mkdtempSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import chalk from "chalk";
 import { SessionStore } from "core/session/SessionStore";
 import type { Message, Provider } from "ai/types/provider";
 
@@ -86,7 +88,40 @@ async function waitFor(check: () => boolean) {
   throw new Error("Timed out waiting for UI update");
 }
 
-test("streams text, runs a tool, retains history, handles errors and clears chat", async () => {
+// Apply the cursor/erase sequences Ink uses, so tests check screen positions,
+// not just whether the expected text appeared somewhere in stdout.
+function terminalLines(output: string): string[] {
+  const lines: string[] = [""];
+  let row = 0;
+  let column = 0;
+  const tokens = output.match(/\u001b\[[0-?]*[ -/]*[@-~]|\r|\n|[^\u001b\r\n]+/g) ?? [];
+
+  for (const token of tokens) {
+    if (token === "\r") column = 0;
+    else if (token === "\n") {
+      row++;
+      column = 0; // A terminal normally maps LF to CRLF for stdout.
+    } else if (token.startsWith("\u001b[")) {
+      const command = token.at(-1);
+      const parameter = token.slice(2, -1);
+      const count = Number(parameter) || 1;
+      if (command === "A") row = Math.max(0, row - count);
+      if (command === "B") row += count;
+      if (command === "E") { row += count; column = 0; }
+      if (command === "G") column = count - 1;
+      if (command === "K") {
+        lines[row] = parameter === "2" ? "" : (lines[row] ?? "").slice(0, column);
+      }
+    } else {
+      const line = (lines[row] ?? "").padEnd(column, " ");
+      lines[row] = line.slice(0, column) + token + line.slice(column + token.length);
+      column += token.length;
+    }
+  }
+  return lines.map(line => line.trimEnd());
+}
+
+test("streams text, runs a tool, retains history, handles errors and resets model history", async () => {
   const savedKey = process.env.OPENROUTER_API;
   process.env.OPENROUTER_API = "test-key";
   const stdin = Object.assign(new PassThrough(), {
@@ -96,6 +131,8 @@ test("streams text, runs a tool, retains history, handles errors and clears chat
   let lastFrame = "";
   stdout.on("data", chunk => { lastFrame = chunk.toString(); });
   const fixture = temporarySession();
+  const nextFixture = temporarySession();
+  const createSession = spyOn(SessionStore, "create").mockReturnValue(nextFixture.session);
   const ui = render(<App initialSession={fixture.session} />, {
     stdin: stdin as unknown as NodeJS.ReadStream,
     stdout: stdout as unknown as NodeJS.WriteStream,
@@ -147,11 +184,17 @@ test("streams text, runs a tool, retains history, handles errors and clears chat
     stdin.write("new");
     await Bun.sleep(60);
     stdin.write("\r");
-    await waitFor(() => !frame().includes("Read the package"));
-    expect(frame()).not.toContain("Finished reading.");
+    await waitFor(() => !frame().includes("> /new"));
+    // Static output remains in scrollback, but the next request has fresh history.
+    await submit("Fresh conversation");
+    await waitFor(() => requests.length === 5);
+    expect(requests[4]?.filter(message => message.role === "user")).toHaveLength(1);
+    expect(requests[4]?.[0]).toEqual({ role: "user", content: "Fresh conversation" });
   } finally {
     ui.unmount();
     ui.cleanup();
+    createSession.mockRestore();
+    rmSync(nextFixture.directory, { recursive: true, force: true });
     rmSync(fixture.directory, { recursive: true, force: true });
     if (savedKey === undefined) delete process.env.OPENROUTER_API;
     else process.env.OPENROUTER_API = savedKey;
@@ -219,5 +262,61 @@ test.each([
     rmSync(fixture.directory, { recursive: true, force: true });
     if (savedKey === undefined) delete process.env.OPENROUTER_API;
     else process.env.OPENROUTER_API = savedKey;
+  }
+});
+
+test("typing keeps one prompt row and does not redraw completed history taller than the terminal", async () => {
+  // Background padding is trimmed when colors are disabled; enable it to test box width.
+  const previousColorLevel = chalk.level;
+  chalk.level = 1;
+  const fixture = temporarySession();
+  for (let index = 0; index < 30; index++) {
+    fixture.session.appendMessage({ role: "user", content: `history-marker-${index}` });
+  }
+
+  const stdin = Object.assign(new PassThrough(), {
+    isTTY: true, setRawMode() {}, ref() {}, unref() {},
+  });
+  const stdout = Object.assign(new PassThrough(), { columns: 100, rows: 24, isTTY: true });
+  const chunks: string[] = [];
+  let output = "";
+  stdout.on("data", chunk => {
+    chunks.push(chunk.toString());
+    output += chunk.toString();
+  });
+  const ui = render(<App initialSession={fixture.session} />, {
+    stdin: stdin as unknown as NodeJS.ReadStream,
+    stdout: stdout as unknown as NodeJS.WriteStream,
+    exitOnCtrlC: false,
+    patchConsole: false,
+  });
+
+  try {
+    await waitFor(() => chunks.join("").includes("history-marker-29"));
+    const promptRow = stripVTControlCharacters(output).split("\n")
+      .find(line => line.includes("history-marker-0"));
+    expect(promptRow?.length).toBe(100);
+    await Bun.sleep(100);
+    chunks.length = 0;
+
+    stdin.write("/");
+    await waitFor(() => stripVTControlCharacters(chunks.join("")).includes("Select model provider"));
+    await Bun.sleep(80);
+    for (const letter of ["c", "o"]) {
+      stdin.write(letter);
+      await Bun.sleep(80);
+    }
+    await waitFor(() => stripVTControlCharacters(chunks.join("")).includes("> /co"));
+    expect(terminalLines(output).filter(line => line.startsWith("> "))).toEqual(["> /co"]);
+
+    const updates = chunks.join("");
+    expect(updates).not.toContain("history-marker-");
+    expect(updates).not.toContain("\u001b[2J");
+    expect(updates).not.toContain("\u001b[3J");
+  } finally {
+    ui.unmount();
+    ui.cleanup();
+    chalk.level = previousColorLevel;
+    rmSync(fixture.directory, { recursive: true, force: true });
   }
 });
