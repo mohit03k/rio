@@ -20,5 +20,12 @@ export type MessageEntry = {
   message: Message;
 };
 
-export type SessionEntry = SessionHeader | MessageEntry;
+export type CompactionEntry = {
+  type: "compaction";
+  id: string;
+  timestamp: string;
+  summary: string;
+  firstKeptEntryId: string;
+};
 
+export type SessionEntry = SessionHeader | MessageEntry | CompactionEntry;

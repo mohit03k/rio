@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-
 import type { Message } from "ai/types/provider";
 import type {
+  CompactionEntry,
   MessageEntry,
   SessionEntry,
   SessionHeader,
@@ -16,6 +16,8 @@ export class SessionStore {
     private entries: MessageEntry[],
     private hasWrittenFile: boolean,
   ) { }
+
+  private latestCompaction: CompactionEntry | undefined
 
   static create(
     cwd: string,
@@ -64,23 +66,31 @@ export class SessionStore {
     }
 
     const entries: MessageEntry[] = [];
+    // when loading a session file. check if it was compacted. and 
+    let latestCompaction: CompactionEntry | undefined
 
     for (const line of lines.slice(1)) { // starts after header line
       const entry = JSON.parse(line) as SessionEntry;
 
-      if (entry.type !== "message") {
-        throw new Error("Unexpected session entry.");
+      if (entry.type === "message") {
+        entries.push(entry);
+      } else if (entry.type === "compaction") {
+        // so this gets latestCompaction entry no matter how many times it got called
+        latestCompaction = entry
+      } else {
+        throw new Error("Unexpected session entry")
       }
 
-      entries.push(entry);
     }
 
-    return new SessionStore( // return the session with all entries. so tui will reconstruct the chat
+    const store = new SessionStore( // return the session with all entries. so tui will reconstruct the chat
       absolutePath,
       header,
       entries,
       true,
     );
+    store.latestCompaction = latestCompaction
+    return store
   }
 
   static list(cwd: string): string[] {
@@ -100,6 +110,68 @@ export class SessionStore {
 
   getMessages(): Message[] {
     return this.entries.map(entry => entry.message);
+  }
+
+  // Summary + recent messages if compaction is called. otherwise all messages
+  getContextMessages(): Message[] {
+    const compaction = this.latestCompaction;
+    if (!compaction) {
+      return this.getMessages();
+    }
+
+    const startIndex = this.entries.findIndex(
+      entry => entry.id === compaction.firstKeptEntryId, // the very first session entry message id
+    );
+    if (startIndex === -1) {
+      throw new Error("Compaction boundary message not found.");
+    }
+
+    const firstUserIndex = this.entries.findIndex(
+      entry => entry.message.role === "user",
+    );
+
+    const pinned: Message[] = [];
+
+    // Don't duplicate it if recent history already contains it.
+    if (firstUserIndex !== -1 && firstUserIndex < startIndex) {
+      pinned.push(this.entries[firstUserIndex]!.message);
+    }
+
+    const summaryMessage: Message = {
+      role: "user",
+      content: `Summary of earlier conversation:\n\n${compaction.summary}`,
+    };
+
+    const recent = this.entries
+      .slice(startIndex)
+      .map(entry => entry.message);
+
+    return [...pinned, summaryMessage, ...recent];
+  }
+
+
+  appendCompaction(summary: string, firstKeptMessage: Message) { // save a compaction record
+    if (!summary.trim()) { // another safe check
+      throw new Error("Cannot save an empty summary.");
+    }
+    const firstKeptEntry = this.entries.find(
+      entry => entry.message === firstKeptMessage,
+    );
+
+    if (!firstKeptEntry) {
+      throw new Error("Retained message not found in session.");
+    }
+
+    const entry: CompactionEntry = {
+      type: "compaction",
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      summary: summary.trim(),
+      firstKeptEntryId: firstKeptEntry.id,
+    };
+
+    appendFileSync(this.filepath, JSON.stringify(entry) + "\n")
+    this.latestCompaction = entry;
   }
 
   appendMessage(message: Message): void {

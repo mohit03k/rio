@@ -12,6 +12,7 @@ export type CommandContext = {
 	openLogin: () => void
 	newSession: () => void
 	selectModel: (v: string) => void
+	compactSession: () => void
 }
 
 export type CommandAction = {

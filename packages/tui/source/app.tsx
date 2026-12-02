@@ -12,10 +12,11 @@ import { loadApiKey, saveApiKey } from "./components/utils/auth.js";
 import { SessionStore } from "core/session/SessionStore";
 import { attachReferences } from "./components/utils/filemenu.js";
 import { DEFAULT_SYSTEM_PROMPT } from "core/agent/systemPrompt"
+import { estimateTokens, summarizeConversation } from "core/compaction/summarize"
 
 const TOOLS = [readTool, writeTool, editTool, bashTool, grepTool, findTool, lsTool];
 
-type entryKind = "user" | "assistant" | "tool" | "error";
+type entryKind = "user" | "assistant" | "tool" | "error" | "info";
 
 type ChatEntry = { // to show in tui. what currently the agent is doing high level
 	id: string;
@@ -54,7 +55,7 @@ type AppProps = {
 export default function App({ initialSession }: AppProps) {
 	const { exit } = useApp();
 	const [currentModel, setCurrentModel] = useState(() => initialSession?.header.model ?? "qwen/qwen3.8-27b");
-	const [session, setSession] = useState(() => initialSession ?? SessionStore.create(process.cwd(), "openrouter", currentModel, DEFAULT_SYSTEM_PROMPT))
+	const [session, setSession] = useState(() => initialSession ?? SessionStore.create(process.cwd(), "groq", currentModel, DEFAULT_SYSTEM_PROMPT))
 	const [entries, setEntries] = useState<ChatEntry[]>(() => restoreMessage(session.getMessages()));
 	const [loginOpen, setLoginOpen] = useState(false);
 	const [isRunning, setIsRunning] = useState(false);
@@ -108,7 +109,7 @@ export default function App({ initialSession }: AppProps) {
 				role: "user",
 				content,
 			});
-			const nextMessages = session.getMessages();
+			const nextMessages = session.getContextMessages()
 
 			// if not api key in .env. load from homedir .rio/auth.json and set in .env
 			if (!process.env.OPENROUTER_API?.trim()) {
@@ -202,6 +203,52 @@ export default function App({ initialSession }: AppProps) {
 					"openrouter",
 					model,
 					DEFAULT_SYSTEM_PROMPT,))
+		},
+		compactSession: async () => {
+			if (running.current) {
+				return "Wait for current run to finish"
+			}
+			running.current = true;
+			setIsRunning(true);
+			try {
+				session.repairInterruptedTools();
+
+				const messages = session.getContextMessages();
+				const before = estimateTokens(messages);
+
+				const result = await summarizeConversation(
+					messages,
+					session.header.provider,
+					session.header.model,
+				);
+				if (!result.compacted || !result.firstKeptMessage) {
+					return "History is already short enough to leave alone.";
+				}
+
+				session.appendCompaction(
+					result.summary,
+					result.firstKeptMessage,
+				);
+
+				const after = estimateTokens(session.getContextMessages());
+
+				const saved = before > 0 ? Math.round(((before - after) / before) * 100) : 0;
+
+				const change = saved >= 0
+					? `${saved}% smaller`
+					: `${Math.abs(saved)}% larger`;
+
+				const status =
+					`Conversation compacted.\n` +
+					`~${before} → ~${after} tokens (${change})`;
+
+				addEntry("info", status);
+				return status;
+
+			} finally {
+				running.current = false;
+				setIsRunning(false);
+			}
 		},
 	}), [exit, currentModel, session]);
 
