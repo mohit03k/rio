@@ -51,7 +51,7 @@ export function allcommands(ctx: CommandContext): Command[] { // so we get all t
 		},
 		{
 			name: "/compact",
-			description: "summarize conversation or sessoin",
+			description: "Summarize conversation or Session",
 			action: {
 				kind: "run",
 				run: () => ctx.compactSession()

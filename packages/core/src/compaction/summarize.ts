@@ -45,21 +45,10 @@ function findSafeIndexToSplit(messages: Message[], keepRecent: number) {
   return 0;
 }
 
-// 4 characters per token. estimate. Optional function
 export function estimateTokens(messages: Message[]): number {
-  let chars = 0;
-  for (const msg of messages) {
-    if (msg.role === "user") {
-      chars += msg.content.length
-    }
-    if (msg.role === "assistant") {
-      for (const block of msg.content) {
-        if (block.type === "text") chars += block.text.length
-      }
-    }
-    if (msg.role === "toolResult") chars += msg.content.length
-  }
-  return Math.ceil(chars / 4);
+  const history = messages.map(messageToString).join("\n\n");
+
+  return Math.ceil(history.length / 4);
 }
 
 export async function summarizeConversation(messages: Message[], providerName: string, model: string): Promise<SummarizeResult> {

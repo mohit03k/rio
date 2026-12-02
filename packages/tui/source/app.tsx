@@ -204,9 +204,10 @@ export default function App({ initialSession }: AppProps) {
 					model,
 					DEFAULT_SYSTEM_PROMPT,))
 		},
-		compactSession: async () => {
+		compactSession: async (): Promise<void> => {
 			if (running.current) {
-				return "Wait for current run to finish"
+				addEntry("info", "Wait for the current run to finish.");
+				return;
 			}
 			running.current = true;
 			setIsRunning(true);
@@ -222,7 +223,9 @@ export default function App({ initialSession }: AppProps) {
 					session.header.model,
 				);
 				if (!result.compacted || !result.firstKeptMessage) {
-					return "History is already short enough to leave alone.";
+					const status = "History is already short enough to leave alone.";
+					addEntry("info", status);
+					return;
 				}
 
 				session.appendCompaction(
@@ -243,8 +246,11 @@ export default function App({ initialSession }: AppProps) {
 					`~${before} → ~${after} tokens (${change})`;
 
 				addEntry("info", status);
-				return status;
 
+			} catch (error) {
+				const message =
+					error instanceof Error ? error.message : String(error);
+				addEntry("error", message);
 			} finally {
 				running.current = false;
 				setIsRunning(false);
