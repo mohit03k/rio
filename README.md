@@ -56,5 +56,5 @@ Sessions are stored under `~/.rio/sessions/`. Use `/new` to start a fresh conver
 
 ## Still in progress
 
-Context usage tracking and compaction, an interactive session picker, broader tool cancellation, and remaining settings and UI work.
+Interactive session picker, broader tool cancellation, few tests, and remaining settings and UI work.
 

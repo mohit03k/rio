@@ -302,7 +302,7 @@ export default function App({ initialSession }: AppProps) {
 			setSession(
 				SessionStore.create(
 					process.cwd(),
-					"openrouter",
+					"nvidia",
 					model,
 					DEFAULT_SYSTEM_PROMPT,))
 		},

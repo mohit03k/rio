@@ -61,6 +61,7 @@ export async function runLoop({
 
           signal?.throwIfAborted()
           if (!approved) {
+            // return to llm with rejection message
             res = {
               content:
                 "User rejected this command. Do not retry without new permission.",

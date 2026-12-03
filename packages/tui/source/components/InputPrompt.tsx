@@ -179,6 +179,9 @@ export const InputPrompt = ({
 			return;
 		}
 		if (input && !key.ctrl && !key.meta) {
+			// Pasted text may use CRLF or CR. Store all line breaks as LF so
+			// carriage returns cannot move the terminal cursor over existing text.
+			const text = input.replace(/\r\n?/g, "\n");
 			if (input === "/" && value === "" && !submenu) {
 				setCommandMenu(true);
 			}
@@ -188,10 +191,10 @@ export const InputPrompt = ({
 
 			// finally set the value
 			setValue(
-				value.slice(0, cursor) + input + value.slice(cursor),
+				value.slice(0, cursor) + text + value.slice(cursor),
 			);
 			// and set the cursor. prev lenght of cursor + length of input
-			setCursor(cursor + input.length);
+			setCursor(cursor + text.length);
 		}
 	},) // this hook is only active if loginOpen is not opened
 
