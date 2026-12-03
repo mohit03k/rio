@@ -25,11 +25,27 @@ export function ApprovalPrompt({ command, onAnswer, onAbort }: ApprovalPromptPro
 	});
 
 	return (
-		<Box flexDirection="column" borderStyle="round" paddingX={1}>
-			<Text bold>Allow Bash command?</Text>
-			<Text dimColor>Directory: {process.cwd()}</Text>
-			<Text>{command}</Text>
-			<Text>[y] Allow once · [n / Esc] Reject · Ctrl+C cancels run</Text>
+		<Box
+			flexDirection="column"
+			borderStyle="round"
+			borderColor="gray"
+			paddingX={2}
+			paddingY={1}
+			width="100%"
+		>
+			<Text bold color="yellow">Permission required</Text>
+			<Text>Run this Bash command?</Text>
+			<Text dimColor>In {process.cwd()}</Text>
+
+			<Box marginY={1} paddingLeft={1}>
+				<Text>{`$ ${command}`}</Text>
+			</Box>
+
+			<Box flexDirection="column">
+				<Text><Text bold color="yellow">y</Text> Allow once</Text>
+				<Text color="#d98b8b"><Text bold>n</Text> Reject</Text>
+			</Box>
+			<Text dimColor>Esc to reject · Ctrl+C to cancel the run</Text>
 		</Box >
 	)
 }
