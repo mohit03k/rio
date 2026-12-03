@@ -14,11 +14,16 @@ import { attachReferences } from "./components/utils/filemenu.js";
 import { DEFAULT_SYSTEM_PROMPT } from "core/agent/systemPrompt"
 import { estimateTokens, summarizeConversation } from "core/compaction/summarize"
 import { Markdown } from "./components/Markdown.js";
+import { ApprovalPrompt } from "./components/ApprovalPrompt.js";
 
 const TOOLS = [readTool, writeTool, editTool, bashTool, grepTool, findTool, lsTool];
 
-type entryKind = "user" | "assistant" | "tool" | "error" | "info";
+type ApprovalRequest = {
+	command: string,
+	resolve: (approved: boolean) => void
+}
 
+export type entryKind = "user" | "assistant" | "tool" | "error" | "info";
 type ChatEntry = { // to show in tui. what currently the agent is doing high level
 	id: string;
 	kind: entryKind;
@@ -110,6 +115,7 @@ export default function App({ initialSession }: AppProps) {
 	const [entries, setEntries] = useState<ChatEntry[]>(() => restoreMessage(session.getMessages()));
 	const [loginOpen, setLoginOpen] = useState(false);
 	const [isRunning, setIsRunning] = useState(false);
+	const [approval, setApproval] = useState<ApprovalRequest | null>(null);
 
 	// Model history includes structured tool calls and results, unlike display entries.
 	const activeController = useRef<AbortController | null>(null);
@@ -177,6 +183,43 @@ export default function App({ initialSession }: AppProps) {
 					: {}),
 				tools: TOOLS,
 				messages: nextMessages, // the loop directly push the tool call assistant messages. directly this nextMessages array
+				approveTool(call) {
+					const command = call.arguments.command;
+
+					if (typeof command !== "string") {
+						return Promise.resolve(false);
+					}
+
+					return new Promise<boolean>((resolve) => {
+						let settled = false;
+
+						function finish(approved: boolean) {
+							if (settled) return;
+							settled = true;
+
+							controller.signal.removeEventListener("abort", cancel);
+							setApproval(null);
+							resolve(approved);
+						}
+
+						function cancel() {
+							finish(false);
+						}
+
+						controller.signal.addEventListener("abort", cancel, {
+							once: true,
+						});
+
+						setApproval({
+							command,
+							resolve: finish,
+						});
+
+						if (controller.signal.aborted) {
+							cancel();
+						}
+					});
+				},
 				onEvent(event) {
 					if (event.type === "message") {
 						session.appendMessage(event.message);
@@ -344,13 +387,26 @@ export default function App({ initialSession }: AppProps) {
 			</Static>
 			{liveEntries.map(renderEntry)}
 			{isRunning && <Text dimColor>Working...</Text>}
-			{
-				loginOpen ? (
-					<LoginPrompt onSubmit={handleLoginSubmit} onCancel={() => setLoginOpen(false)} />
-				) : (
-					<InputPrompt onAbort={handleAbort} context={context} currentModel={currentModel} onSubmit={handleSubmit} isRunning={isRunning} />
-				)
-			}
+			{approval ? (
+				<ApprovalPrompt
+					command={approval.command}
+					onAnswer={approved => approval.resolve(approved)}
+					onAbort={handleAbort}
+				/>
+			) : loginOpen ? (
+				<LoginPrompt
+					onSubmit={handleLoginSubmit}
+					onCancel={() => setLoginOpen(false)}
+				/>
+			) : (
+				<InputPrompt
+					onAbort={handleAbort}
+					context={context}
+					currentModel={currentModel}
+					onSubmit={handleSubmit}
+					isRunning={isRunning}
+				/>
+			)}
 		</Box >
 	);
 }

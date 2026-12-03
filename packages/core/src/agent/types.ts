@@ -18,4 +18,5 @@ export type AgentOptions = { // will be passed as args in runAgent function
   model: string;
   maxTurns?: number;
   onEvent: (event: AgentEvent) => void; // for showing cli what event currently agent is running 
+  approveTool?: (call: ToolCallBlock) => Promise<boolean> // core recevies on optional callback
 }

@@ -9,7 +9,7 @@ export async function runLoop({
   model,
   // Tools can use this signal to stop work already in progress.
   signal,
-  tools, messages, system, maxTurns, provider, onEvent }: AgentOptions) {
+  tools, messages, system, maxTurns, provider, onEvent, approveTool }: AgentOptions) {
   let iterations = 0;
   const push = (message: Message) => {
     messages.push(message)
@@ -54,7 +54,27 @@ export async function runLoop({
       try {
         const tool = tools.find((t) => t.name === block.name);
         if (!tool) throw new Error(`unkown tool name from LLM ${block.name}`)
-        res = await tool.execute(block.arguments, signal ? { signal } : {});
+
+        // if tool call block is bash call. wait for approval from tui
+        if (block.name == "bash") {
+          const approved = await approveTool?.(block); // check is this function is defined. if yes then calls the function callback
+
+          signal?.throwIfAborted()
+          if (!approved) {
+            res = {
+              content:
+                "User rejected this command. Do not retry without new permission.",
+              isError: true,
+            };
+          } else {
+            res = await tool.execute(
+              block.arguments,
+              signal ? { signal } : {},
+            );
+          }
+        } else {
+          res = await tool.execute(block.arguments, signal ? { signal } : {});
+        }
       } catch (e) { // some error occured while executing tool. this shouldnt run generally as we do return error in tool calling
         signal?.throwIfAborted();
 
