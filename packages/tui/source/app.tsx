@@ -13,6 +13,7 @@ import { SessionStore } from "core/session/SessionStore";
 import { attachReferences } from "./components/utils/filemenu.js";
 import { DEFAULT_SYSTEM_PROMPT } from "core/agent/systemPrompt"
 import { estimateTokens, summarizeConversation } from "core/compaction/summarize"
+import { Markdown } from "./components/Markdown.js";
 
 const TOOLS = [readTool, writeTool, editTool, bashTool, grepTool, findTool, lsTool];
 
@@ -58,6 +59,8 @@ function renderEntry(entry: ChatEntry) {
 						</Box>
 					)}
 				</Box>
+			) : entry.kind === "assistant" && !entry.pending ? (
+				<Markdown text={entry.text} />
 			) : (
 				<Text>{entry.text}</Text>
 			)}
