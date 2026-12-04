@@ -149,4 +149,73 @@ test("tool failure reaches the model as an error", async () => {
   expect(providerCalls).toBe(2);
 });
 
+test("cancellation stops the run", async () => {
+  // this test pretends the user cancels/ presses ctrl c or aborting while a tool is running
+  let providerCalls = 0;
+  let executed = false;
+  const controller = new AbortController(); // think of it as stop button. its .signal tells the loop or tools when someone presses it
 
+  const fakeProvider: Provider = {
+    name: "fake",
+    defaultModel: "test-model",
+    async *stream() {
+      providerCalls++;
+
+      if (providerCalls == 1) {
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{
+              type: "tool_call",
+              id: "call-1",
+              name: "read",
+              arguments: { path: "fake.txt" },
+            }],
+            usage: { input: 0, output: 0 },
+            stopReason: "toolUse",
+          },
+        }
+      }
+    },
+  }
+
+  const fakeRead: Tool = {
+    name: "read",
+    description: "Fake Read for testing",
+    parameters: { type: "object", properties: {} },
+    async execute(_args, context) {
+      executed = true;
+
+      expect(context?.signal).toBe(controller.signal)
+
+      controller.abort(new Error("Test cancelled"))
+
+      return { content: "Read cancelled", isError: true, isCancelled: true }
+    },
+  }
+
+  const messages: Message[] = [{ role: "user", content: "read this file" }]
+
+  const error = await runLoop({
+    provider: fakeProvider,
+    model: "test-model",
+    messages,
+    tools: [fakeRead],
+    onEvent: () => { },
+    signal: controller.signal,
+  }).catch(error => error);
+
+  expect(error).toBe(controller.signal.reason);
+  expect(executed).toBe(true);
+  expect(providerCalls).toBe(1);
+
+  expect(messages.at(-1)).toMatchObject({
+    role: "toolResult",
+    toolCallId: "call-1",
+    content: "Read cancelled",
+    isError: true,
+    isCancelled: true,
+  });
+
+})
