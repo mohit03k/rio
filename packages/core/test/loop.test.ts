@@ -4,11 +4,16 @@ import type { Message, Provider } from "ai/types/provider";
 import type { Tool } from "ai/types/tool";
 
 test("rejected approval prevents tool execution", async () => {
-  // Fake provider requests a bash command.
-  // Approval callback returns false.
-  // Run the real agent loop.
-  // Assert that bash never executed.
-
+  // Fake model requests Bash
+  //         ↓
+  // Real loop asks for approval
+  //         ↓
+  // Test answers “no”
+  //         ↓
+  // Loop skips Bash and records a rejection
+  //         ↓
+  // Fake model receives that rejection and finishes
+  //
   let providerCalls = 0;
   let executed = false;
 
