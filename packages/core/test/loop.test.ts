@@ -90,3 +90,63 @@ test("rejected approval prevents tool execution", async () => {
   expect(providerCalls).toBe(2)
 
 });
+
+
+test("tool failure reaches the model as an error", async () => {
+  let providerCalls = 0;
+  let executed = false;
+  const fakeProvider: Provider = {
+    name: "fake",
+    defaultModel: "test-model",
+    async *stream({ messages }) {
+      providerCalls++;
+
+      if (providerCalls == 1) {
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{ type: "tool_call", id: "call-1", name: "read", arguments: { path: "fake.txt" } }],
+            usage: { input: 0, output: 0 },
+            stopReason: "toolUse"
+          }
+        }
+      } else {
+        expect(messages.at(-1)).toMatchObject({
+          role: "toolResult",
+          toolCallId: "call-1",
+          isError: true,
+        })
+        expect(messages.at(-1)?.content).toContain("file not exist")
+
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "Read failed." }],
+            usage: { input: 0, output: 0 },
+            stopReason: "stop",
+          },
+        }
+      }
+    },
+  }
+
+  const fakeRead: Tool = {
+    name: "read",
+    description: "Fake Read for testing",
+    parameters: { type: "object", properties: {} },
+    async execute() {
+      executed = true
+      return { content: "file not exist", isError: true }
+    },
+  }
+
+  const messages: Message[] = [{ role: "user", content: "read this file" }]
+  await runLoop({ provider: fakeProvider, model: "test-model", messages, tools: [fakeRead], onEvent: () => { } })
+
+  expect(executed).toBe(true)
+  expect(providerCalls).toBe(2);
+});
+
+
