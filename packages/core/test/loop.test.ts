@@ -217,5 +217,51 @@ test("cancellation stops the run", async () => {
     isError: true,
     isCancelled: true,
   });
+})
 
+test("turn limit stops repeated tool calls", async () => {
+  let providerCalls = 0;
+  let executed = 0;
+
+  const fakeProvider: Provider = {
+    name: "fake",
+    defaultModel: "test-model",
+    async *stream() {
+      providerCalls++;
+
+      yield {
+        type: "done",
+        message: {
+          role: "assistant",
+          content: [{
+            type: "tool_call",
+            id: `call-${providerCalls}`,
+            name: "read",
+            arguments: { path: "fake.txt" },
+          }],
+          usage: { input: 0, output: 0 },
+          stopReason: "toolUse",
+        },
+      }
+    },
+  }
+
+  const fakeRead: Tool = {
+    name: "read",
+    description: "Fake Read for testing",
+    parameters: { type: "object", properties: {} },
+    async execute() {
+      executed++
+      return { content: "hello", isError: false };
+    },
+  }
+
+  const messages: Message[] = [{ role: "user", content: "hi there explore the codebase" }]
+
+  const turns = 3;
+  const error = await runLoop({ provider: fakeProvider, model: "test-model", messages, tools: [fakeRead], onEvent: () => { }, maxTurns: turns }).catch(error => error)
+  expect(executed).toBe(3)
+  expect(providerCalls).toBe(3)
+  expect(error).toBeInstanceOf(Error);
+  expect(error.message).toBe(`stopped after maxTurns ${turns}`);
 })
