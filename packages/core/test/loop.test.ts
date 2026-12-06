@@ -287,5 +287,83 @@ test("loading a compacted session restores the correct context", async () => {
   const restored = SessionStore.load(session.filepath);
 
   expect(restored.getContextMessages()).toEqual([messages[0]!, { role: "user", content: "Summary of earlier conversation:\n\nfake summary of chat" }, recent])
-
 })
+
+test("successful agent run", async () => {
+  let providerCalls = 0;
+  let executed = 0;
+
+  const fakeProvider: Provider = {
+    name: "fake",
+    defaultModel: "test-model",
+    async *stream({ messages }) {
+      providerCalls++;
+
+      if (providerCalls === 1) {
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{
+              type: "tool_call",
+              id: "call-1",
+              name: "read",
+              arguments: { path: "fake.txt" },
+            }],
+            usage: { input: 0, output: 0 },
+            stopReason: "toolUse",
+          },
+        };
+      } else {
+        expect(messages.at(-1)).toMatchObject({
+          role: "toolResult",
+          toolCallId: "call-1",
+          toolName: "read",
+          content: "hello",
+          isError: false,
+        });
+
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "The file contains hello." }],
+            usage: { input: 0, output: 0 },
+            stopReason: "stop",
+          },
+        };
+      }
+    },
+  }
+
+  const fakeRead: Tool = {
+    name: "read",
+    description: "Fake Read for testing",
+    parameters: { type: "object", properties: {} },
+    async execute() {
+      executed++
+      return { content: "hello", isError: false };
+    },
+  }
+
+  const messages: Message[] = [
+    { role: "user", content: "Read fake.txt" },
+  ];
+
+  await runLoop({
+    provider: fakeProvider,
+    model: "test-model",
+    messages,
+    tools: [fakeRead],
+    onEvent: () => {},
+    maxTurns: 2,
+  });
+
+  expect(executed).toBe(1);
+  expect(providerCalls).toBe(2);
+  expect(messages.at(-1)).toMatchObject({
+    role: "assistant",
+    content: [{ type: "text", text: "The file contains hello." }],
+    stopReason: "stop",
+  });
+});
