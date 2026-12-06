@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { runLoop } from "../src/agent/loop";
 import type { Message, Provider } from "ai/types/provider";
 import type { Tool } from "ai/types/tool";
+import { SessionStore } from "../src/session/SessionStore";
 
 test("rejected approval prevents tool execution", async () => {
   // Fake model requests Bash
@@ -264,4 +265,27 @@ test("turn limit stops repeated tool calls", async () => {
   expect(providerCalls).toBe(3)
   expect(error).toBeInstanceOf(Error);
   expect(error.message).toBe(`stopped after maxTurns ${turns}`);
+})
+
+test("loading a compacted session restores the correct context", async () => {
+  const messages: Message[] = [{ role: "user", content: "some long conversation" }]
+
+  messages.push({ role: "assistant", content: [{ type: "text", text: "fake text from assistant" }], usage: { input: 0, output: 0 }, stopReason: "stop" })
+
+  const session = SessionStore.create(process.cwd(), "fake", "test-model")
+
+  session.appendMessage(messages[0]!)
+  session.appendMessage(messages[1]!)
+  const recent: Message = {
+    role: "user",
+    content: "Now add tests",
+  };
+  session.appendMessage(recent);
+
+  session.appendCompaction("fake summary of chat", recent);
+
+  const restored = SessionStore.load(session.filepath);
+
+  expect(restored.getContextMessages()).toEqual([messages[0]!, { role: "user", content: "Summary of earlier conversation:\n\nfake summary of chat" }, recent])
+
 })
