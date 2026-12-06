@@ -370,7 +370,7 @@ test("successful agent run", async () => {
     model: "test-model",
     messages,
     tools: [fakeRead],
-    onEvent: () => {},
+    onEvent: () => { },
     maxTurns: 2,
   });
 
@@ -382,3 +382,78 @@ test("successful agent run", async () => {
     stopReason: "stop",
   });
 });
+
+test("tool throws an exception", async () => {
+  let providerCalls = 0;
+
+  const tool_failed = new Error("Read failed");
+  const fakeProvider: Provider = {
+    name: "fake",
+    defaultModel: "test-model",
+    async *stream({ messages }) {
+      providerCalls++;
+
+      if (providerCalls === 1) {
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{
+              type: "tool_call",
+              id: "call-1",
+              name: "read",
+              arguments: { path: "fake.txt" },
+            }],
+            usage: { input: 0, output: 0 },
+            stopReason: "toolUse",
+          },
+        };
+      } else {
+        expect(messages.at(-1)).toMatchObject({
+          role: "toolResult",
+          toolCallId: "call-1",
+          toolName: "read",
+          content: `Error while tool call ${tool_failed}`,
+          isError: true,
+        });
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "read tool failed" }],
+            usage: { input: 0, output: 0 },
+            stopReason: "stop",
+          },
+        };
+
+      }
+    },
+  }
+
+  const fakeRead: Tool = {
+    name: "read",
+    description: "Fake Read for testing",
+    parameters: { type: "object", properties: {} },
+    async execute() {
+      //exception
+      throw tool_failed;
+    },
+  }
+
+  const messages: Message[] = [{ role: "user", content: "do something cool" }]
+
+  await runLoop({
+    provider: fakeProvider,
+    model: "test-model",
+    messages,
+    tools: [fakeRead],
+    onEvent: () => { },
+    maxTurns: 2
+  });
+  expect(providerCalls).toBe(2);
+  expect(messages.at(-1)).toMatchObject({
+    role: "assistant",
+    content: [{ type: "text", text: "read tool failed" }],
+    stopReason: "stop",
+  });
+})
