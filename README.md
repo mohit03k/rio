@@ -45,6 +45,18 @@ Add these flags to the launch command:
 
 Sessions are stored under `~/.rio/sessions/`. Use `/new` to start a fresh conversation, `/quit` to exit, and `@` to open the file menu. Enter submits; Ctrl+J inserts a newline.
 
+## Tests
+
+Run the core tests without API keys or network requests:
+
+```bash
+bun test packages/core/test
+```
+
+Tests cover tool results, approval rejection, cancellation, turn limits, and restoring context from compacted sessions.
+
+The session-restoration test currently saves a session under `~/.rio/sessions/`.
+
 ## Structure
 
 | Package | Purpose |
@@ -56,5 +68,5 @@ Sessions are stored under `~/.rio/sessions/`. Use `/new` to start a fresh conver
 
 ## Still in progress
 
-Interactive session picker, broader tool cancellation, few tests, and remaining settings and UI work.
+Interactive session picker, broader tool cancellation, broader test coverage, and remaining settings and UI work.
 
