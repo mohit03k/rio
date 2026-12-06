@@ -55,8 +55,6 @@ bun test packages/core/test
 
 Tests cover tool results, approval rejection, cancellation, turn limits, and restoring context from compacted sessions.
 
-The session-restoration test currently saves a session under `~/.rio/sessions/`.
-
 ## Structure
 
 | Package | Purpose |

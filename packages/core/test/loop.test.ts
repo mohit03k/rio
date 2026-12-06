@@ -3,6 +3,9 @@ import { runLoop } from "../src/agent/loop";
 import type { Message, Provider } from "ai/types/provider";
 import type { Tool } from "ai/types/tool";
 import { SessionStore } from "../src/session/SessionStore";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("rejected approval prevents tool execution", async () => {
   // Fake model requests Bash
@@ -268,25 +271,37 @@ test("turn limit stops repeated tool calls", async () => {
 })
 
 test("loading a compacted session restores the correct context", async () => {
-  const messages: Message[] = [{ role: "user", content: "some long conversation" }]
+  const directory = await mkdtemp(join(tmpdir(), "rio-session-test-"));
 
-  messages.push({ role: "assistant", content: [{ type: "text", text: "fake text from assistant" }], usage: { input: 0, output: 0 }, stopReason: "stop" })
+  try {
+    // create() builds the header without writing a session file.
+    const header = SessionStore.create(process.cwd(), "fake", "test-model").header;
+    const filepath = join(directory, "session.jsonl");
+    await writeFile(filepath, JSON.stringify(header) + "\n");
+    const session = SessionStore.load(filepath);
 
-  const session = SessionStore.create(process.cwd(), "fake", "test-model")
+    const first: Message = { role: "user", content: "some long conversation" };
+    const recent: Message = { role: "user", content: "Now add tests" };
 
-  session.appendMessage(messages[0]!)
-  session.appendMessage(messages[1]!)
-  const recent: Message = {
-    role: "user",
-    content: "Now add tests",
-  };
-  session.appendMessage(recent);
+    session.appendMessage(first);
+    session.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "fake text from assistant" }],
+      usage: { input: 0, output: 0 },
+      stopReason: "stop",
+    });
+    session.appendMessage(recent);
+    session.appendCompaction("fake summary of chat", recent);
 
-  session.appendCompaction("fake summary of chat", recent);
-
-  const restored = SessionStore.load(session.filepath);
-
-  expect(restored.getContextMessages()).toEqual([messages[0]!, { role: "user", content: "Summary of earlier conversation:\n\nfake summary of chat" }, recent])
+    const restored = SessionStore.load(filepath);
+    expect(restored.getContextMessages()).toEqual([
+      first,
+      { role: "user", content: "Summary of earlier conversation:\n\nfake summary of chat" },
+      recent,
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 })
 
 test("successful agent run", async () => {
