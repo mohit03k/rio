@@ -4,7 +4,7 @@ A small coding agent harness built with TypeScript and Bun, inspired by Pi. Buil
 
 Rio is a work in progress, with the terminal agent as the current focus.
 
-[![Demo GIF](./assets/riotest.gif)]
+![Demo GIF](./assets/riotest.gif)
 
 ## What works
 
