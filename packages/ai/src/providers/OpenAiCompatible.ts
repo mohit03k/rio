@@ -53,7 +53,9 @@ export function createOpenAiCompatible(name: string, apiKey: string, baseUrl: st
           function: { name: t.name, description: t.description, parameters: t.parameters }
         })) : undefined,
         stream_options: { include_usage: true },
-        max_completion_tokens: 16192
+        // uses Ollama’s documented max_tokens parameter 
+        ...(name === "ollama" ? { max_tokens: 2048 } : { max_completion_tokens: 16192 }),
+
       }, { signal });
 
       let text = "";

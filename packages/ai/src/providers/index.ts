@@ -15,7 +15,9 @@ const providers: Record<string, () => Provider> = {
     "qwen/qwen3.8-27b"),
   "google": () => createOpenAiCompatible("gemini", requireApiKey("GEMINI_API"), "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-2.5-flash"),
   "groq": () => createOpenAiCompatible("groq", requireApiKey("GROQ_API"), "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"),
-  "nvidia": () => createOpenAiCompatible("nvidia", requireApiKey("NVIDIA_API"), "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-super-vl-120b-a12b")
+  "nvidia": () => createOpenAiCompatible("nvidia", requireApiKey("NVIDIA_API"), "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
+  // second "ollama" is a placeholder API key required by the OpenAI client; the local Ollama server ignores it.
+  "ollama": () => createOpenAiCompatible("ollama", "ollama", "http://localhost:11434/v1/", "qwen2.5-coder:3b")
 }
 
 export function getProvider(name: string): Provider {
