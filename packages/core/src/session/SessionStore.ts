@@ -8,6 +8,7 @@ import type {
   SessionHeader,
 } from "./types";
 import { getSessionDirectory } from "./path";
+import { contextLimits } from "ai/model";
 
 export class SessionStore {
   private constructor(
@@ -27,6 +28,8 @@ export class SessionStore {
   ): SessionStore {
     const directory = realpathSync(cwd);
 
+    // building creating new sesion check for contextWindow for this provider
+    const contextWindow = contextLimits[provider]?.[model];
     const header: SessionHeader = {
       type: "session",
       version: 1,
@@ -36,6 +39,8 @@ export class SessionStore {
       model,
       createdAt: new Date().toISOString(),
       ...(system !== undefined ? { system } : {}),
+      // This saves the limit for new sessions when the model is known.
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
     };
 
     const filepath = join(
@@ -201,6 +206,11 @@ export class SessionStore {
 
     // Update memory only after the write succeeds.
     this.entries.push(entry);
+  }
+
+  getContextWindow(): number | undefined {
+    return this.header.contextWindow
+      ?? contextLimits[this.header.provider]?.[this.header.model];
   }
 
   repairInterruptedTools(): void { // if the last message was tool call and agent loop was interrupted before result was recorded then append that 
