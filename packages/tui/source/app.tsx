@@ -111,7 +111,7 @@ export default function App({ initialSession }: AppProps) {
 		return () => { stdout.off("resize", resize); };
 	}, [stdout]);
 	const [currentModel, setCurrentModel] = useState(() => initialSession?.header.model ?? "qwen/qwen3.8-27b");
-	const [session, setSession] = useState(() => initialSession ?? SessionStore.create(process.cwd(), "groq", currentModel, DEFAULT_SYSTEM_PROMPT))
+	const [session, setSession] = useState(() => initialSession ?? SessionStore.create(process.cwd(), "nvidia", currentModel, DEFAULT_SYSTEM_PROMPT))
 	const [entries, setEntries] = useState<ChatEntry[]>(() => restoreMessage(session.getMessages()));
 	const [loginOpen, setLoginOpen] = useState(false);
 	const [isRunning, setIsRunning] = useState(false);
@@ -260,6 +260,46 @@ export default function App({ initialSession }: AppProps) {
 						}
 					}
 				},
+				contextWindow: session.getContextWindow(),
+				reservedOutputTokens: session.header.provider == "ollama" ? 2048 : 16192,
+				compactContext: async (messages) => {
+					// Budget reached
+					// → loop calls compactContext(messages)
+					// → summarize older history
+					// → save compaction record
+					// → return rebuilt context
+					// → loop checks its size and continues
+					const id = addEntry("info", "compacting Conversation...", true)
+					try {
+						// execute summarization
+						const result = await summarizeConversation(
+							messages,
+							session.header.provider,
+							currentModel,
+							controller.signal,
+						);
+
+						controller.signal.throwIfAborted();
+
+						if (!result.compacted || !result.firstKeptMessage) {
+							updateEntry(id, "No older messages could be compacted.");
+							return null;
+						}
+
+						// add the summarization to session
+						session.appendCompaction(
+							result.summary,
+							result.firstKeptMessage,
+						);
+
+						updateEntry(id, "Conversation compacted.");
+						return session.getContextMessages();
+					} catch (error) {
+						updateEntry(id, "Compaction did not complete.");
+						throw error;
+					}
+				}
+
 			});
 
 			// if runLoop throws erros then this assign is skipped . keeping only previous history before this loop run. and error is showed in tui
@@ -268,6 +308,7 @@ export default function App({ initialSession }: AppProps) {
 				addEntry("error", "Run aborted")
 			} else {
 				addEntry("error", error instanceof Error ? error.message : String(error));
+
 			}
 		} finally {
 			// Freeze partial responses too, so errors/cancellation don't leave live history.

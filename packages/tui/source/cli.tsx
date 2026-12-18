@@ -42,8 +42,8 @@ function main() {
 		? SessionStore.load(filepath)
 		: SessionStore.create( // means first time running cli from this path
 			cwd,
-			"groq",
-			"qwen/qwen3.8-27b",
+			"nvidia",
+			"nvidia/nemotron-3.5-super-vl-120b-a12b",
 			DEFAULT_SYSTEM_PROMPT,
 		);
 

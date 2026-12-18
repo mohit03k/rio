@@ -19,4 +19,7 @@ export type AgentOptions = { // will be passed as args in runAgent function
   maxTurns?: number;
   onEvent: (event: AgentEvent) => void; // for showing cli what event currently agent is running 
   approveTool?: (call: ToolCallBlock) => Promise<boolean> // core recevies on optional callback
+  contextWindow?: number // how much space model has
+  reservedOutputTokens?: number // The input shouldn’t fill the entire context window—the model needs room to generate its answer.
+  compactContext?: (messages: Message[]) => Promise<Message[] | null> // what to do when input gets too large
 }

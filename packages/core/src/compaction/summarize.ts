@@ -1,6 +1,7 @@
 import { getProvider } from "ai/providers";
 import type { Message } from "ai/types/provider";
 import type { SummarizeResult } from "./types";
+import type { Tool } from "ai/types/tool";
 
 const summaryPrompt = `
 You are compressing the working history of a coding agent so it can
@@ -45,13 +46,21 @@ function findSafeIndexToSplit(messages: Message[], keepRecent: number) {
   return 0;
 }
 
-export function estimateTokens(messages: Message[]): number {
-  const history = messages.map(messageToString).join("\n\n");
+export function estimateTokens(messages: Message[], system: string = "", tools: Tool[] = []): number {
+  const request = JSON.stringify({
+    messages,
+    system,
+    tools: tools.map(tool => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters
+    }))
+  })
 
-  return Math.ceil(history.length / 4);
+  return Math.ceil(request.length / 4);
 }
 
-export async function summarizeConversation(messages: Message[], providerName: string, model: string): Promise<SummarizeResult> {
+export async function summarizeConversation(messages: Message[], providerName: string, model: string, signal?: AbortSignal): Promise<SummarizeResult> {
   const splitIndex = findSafeIndexToSplit(messages, KEEP_RECENT)
 
   if (splitIndex <= 0) {
@@ -76,8 +85,10 @@ export async function summarizeConversation(messages: Message[], providerName: s
       model: model,
       system: summaryPrompt,
       messages: [{ role: "user", content: history }],
-      tools: []
+      tools: [],
+      ...(signal ? { signal } : {})
     })) {
+      signal?.throwIfAborted(); // check to check if summarization was aborted in mid
       if (event.type === "text_delta") {
         summary += event.delta
       } else if (event.type === "done") {
@@ -91,7 +102,7 @@ export async function summarizeConversation(messages: Message[], providerName: s
       );
     }
   } catch (e) {
-    console.log(e)
+    signal?.throwIfAborted()
     throw new Error("Error while streaming from LLM")
   }
 

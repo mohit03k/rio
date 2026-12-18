@@ -3,19 +3,26 @@
 import type { AssistantMessage, Message } from "ai/types/provider";
 import type { AgentOptions } from "./types";
 import type { ToolResult } from "ai/types/tool";
+import { estimateTokens } from "../compaction/summarize";
 
 
 export async function runLoop({
   model,
   // Tools can use this signal to stop work already in progress.
   signal,
-  tools, messages, system, maxTurns, provider, onEvent, approveTool }: AgentOptions) {
+  tools, messages, system, maxTurns, provider, onEvent, approveTool, contextWindow, reservedOutputTokens = 16192, compactContext }: AgentOptions) {
   let iterations = 0;
   const push = (message: Message) => {
     messages.push(message)
     onEvent({ type: "message", message: message })
   }
 
+  // before running the loop, calculate the budget
+  const inputBudget = contextWindow === undefined ? undefined
+    : Math.min(
+      Math.floor(contextWindow * 0.85),
+      contextWindow - reservedOutputTokens - 1024,
+    );
   // run the agent Loop for max turns or 25 max before throwing error
   while (iterations < (maxTurns ? maxTurns : 25)) {
     iterations++;
@@ -23,6 +30,30 @@ export async function runLoop({
 
     // on every turn check if operation is aborted
     signal?.throwIfAborted();
+    if (inputBudget !== undefined && estimateTokens(messages, system, tools) >= inputBudget) {
+      if (inputBudget <= 0) {
+        throw new Error("Context window is too small for the response budget.");
+      }
+
+      if (!compactContext) {
+        throw new Error("Context budget reached, but compaction is unavailable.");
+      }
+
+      const compacted = await compactContext(messages);
+      signal?.throwIfAborted();
+
+      if (
+        !compacted ||
+        estimateTokens(compacted, system, tools) >= inputBudget
+      ) {
+        throw new Error(
+          "Context is still too large after compaction. Start a new session or reduce the input.",
+        );
+      }
+
+      messages = compacted;
+
+    }
     for await (const event of provider.stream({ model, tools, messages, system, ...(signal ? { signal } : {}) })) {
       signal?.throwIfAborted();
       if (event.type == "text_delta") { // if the the event type is text delta just run onEvent
