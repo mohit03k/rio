@@ -7,6 +7,110 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+test("context below budget skips automatic compaction", async () => {
+  let providerCalls = 0;
+  let compactions = 0;
+  const messages: Message[] = [{ role: "user", content: "Say hello" }];
+
+  const fakeProvider: Provider = {
+    name: "fake",
+    defaultModel: "test-model",
+    async *stream({ messages: received }) {
+      providerCalls++;
+      expect(received).toEqual([{ role: "user", content: "Say hello" }]);
+
+      yield {
+        type: "done",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Hello" }],
+          usage: { input: 0, output: 0 },
+          stopReason: "stop",
+        },
+      };
+    },
+  };
+
+  await runLoop({
+    provider: fakeProvider,
+    model: "test-model",
+    messages,
+    tools: [],
+    contextWindow: 10_000,
+    reservedOutputTokens: 1_000,
+    compactContext: async () => {
+      compactions++;
+      return null;
+    },
+    onEvent: () => {},
+    maxTurns: 1,
+  });
+
+  expect(compactions).toBe(0);
+  expect(providerCalls).toBe(1);
+});
+
+test("context above budget is compacted before the provider request", async () => {
+  let providerCalls = 0;
+  let compactions = 0;
+  const latest: Message = { role: "user", content: "Continue the task" };
+  const messages: Message[] = [
+    { role: "user", content: "x".repeat(40_000) },
+    latest,
+  ];
+  const reduced: Message[] = [
+    { role: "user", content: "Summary of earlier conversation" },
+    latest,
+  ];
+
+  const fakeProvider: Provider = {
+    name: "fake",
+    defaultModel: "test-model",
+    async *stream({ messages: received }) {
+      providerCalls++;
+      expect(compactions).toBe(1);
+      expect(received).toEqual([
+        { role: "user", content: "Summary of earlier conversation" },
+        latest,
+      ]);
+
+      yield {
+        type: "done",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Continuing" }],
+          usage: { input: 0, output: 0 },
+          stopReason: "stop",
+        },
+      };
+    },
+  };
+
+  await runLoop({
+    provider: fakeProvider,
+    model: "test-model",
+    messages,
+    tools: [],
+    contextWindow: 10_000,
+    reservedOutputTokens: 1_000,
+    compactContext: async received => {
+      compactions++;
+      expect(providerCalls).toBe(0);
+      expect(received).toBe(messages);
+      return reduced;
+    },
+    onEvent: () => {},
+    maxTurns: 1,
+  });
+
+  expect(compactions).toBe(1);
+  expect(providerCalls).toBe(1);
+  expect(reduced.at(-1)).toMatchObject({
+    role: "assistant",
+    content: [{ type: "text", text: "Continuing" }],
+  });
+});
+
 test("rejected approval prevents tool execution", async () => {
   // Fake model requests Bash
   //         ↓
