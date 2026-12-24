@@ -23,7 +23,7 @@ type ApprovalRequest = {
 	resolve: (approved: boolean) => void
 }
 
-export type entryKind = "user" | "assistant" | "tool" | "error" | "info";
+export type entryKind = "user" | "assistant" | "tool" | "error" | "info" | "warning";
 type ChatEntry = { // to show in tui. what currently the agent is doing high level
 	id: string;
 	kind: entryKind;
@@ -67,7 +67,9 @@ function renderEntry(entry: ChatEntry) {
 			) : entry.kind === "assistant" && !entry.pending ? (
 				<Markdown text={entry.text} />
 			) : (
-				<Text>{entry.text}</Text>
+				<Text color={entry.kind === "warning" ? "yellow" : undefined}>
+					{entry.text}
+				</Text>
 			)}
 		</Box>
 	);
@@ -331,10 +333,17 @@ export default function App({ initialSession }: AppProps) {
 		newSession: () => {
 			if (running.current) return;
 			// creates new session
-			setSession(SessionStore.create(process.cwd(), "openrouter", currentModel, DEFAULT_SYSTEM_PROMPT))
+			setSession(
+				SessionStore.create(
+					process.cwd(),
+					session.header.provider,
+					session.header.model,
+					session.header.system,
+				),
+			);
 			setEntries([])
 		},
-		selectModel: (model: string) => {
+		selectModel: (provider: string, model: string) => {
 			if (running.current) {
 				addEntry("info", "Wait for the current run to finish.");
 				return;
@@ -343,19 +352,21 @@ export default function App({ initialSession }: AppProps) {
 			// if the session is not fresh. the selectModel command shoudnt run and show this warning
 			if (session.getMessages().length > 0) {
 				addEntry(
-					"info",
+					"warning",
 					"Model switching isn’t available during a conversation. Use /new, then /model to choose a different model.",
 				);
 				return;
 			}
 			setCurrentModel(model);
-			// For this first version, provider/model fixed during a session. so chaning it would create a new session
+
 			setSession(
 				SessionStore.create(
 					process.cwd(),
-					"nvidia",
+					provider,
 					model,
-					DEFAULT_SYSTEM_PROMPT,))
+					session.header.system,
+				),
+			);
 		},
 		compactSession: async (): Promise<void> => {
 			if (running.current) {

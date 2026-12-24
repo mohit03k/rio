@@ -11,10 +11,12 @@ export function allcommands(ctx: CommandContext): Command[] { // so we get all t
 			action: {
 				kind: "submenu",
 				options: MODEL_OPTIONS,
-				onSelect: (v: any) => {
-					// do something with the value selected
-					// also set the current model in the ui to this
-					ctx.selectModel(v)
+				onSelect: (value) => {
+					const selected = MODEL_OPTIONS.find(option => option.value === value);
+
+					if (selected) {
+						ctx.selectModel(selected.provider, selected.model);
+					}
 				},
 			}
 		},

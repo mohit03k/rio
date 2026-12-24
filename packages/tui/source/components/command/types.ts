@@ -11,7 +11,7 @@ export type CommandContext = {
 	// add more for particulate command like open file toggle them or settings etc
 	openLogin: (provider: string) => void
 	newSession: () => void
-	selectModel: (v: string) => void
+	selectModel: (provider: string, model: string) => void
 	compactSession: () => Promise<void>
 }
 
