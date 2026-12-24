@@ -1,3 +1,4 @@
+import { LOGIN_OPTIONS } from "./login.js";
 import { MODEL_OPTIONS } from "./models.js";
 import { Command, CommandContext } from "./types.js";
 
@@ -21,8 +22,9 @@ export function allcommands(ctx: CommandContext): Command[] { // so we get all t
 			name: "/login",
 			description: "Configure provider",
 			action: {
-				kind: "run",
-				run: () => ctx.openLogin() // this will run the command
+				kind: "submenu",
+				options: LOGIN_OPTIONS,
+				onSelect: (provider) => ctx.openLogin(provider)
 			}
 		},
 		{

@@ -114,6 +114,7 @@ export default function App({ initialSession }: AppProps) {
 	const [session, setSession] = useState(() => initialSession ?? SessionStore.create(process.cwd(), "nvidia", currentModel, DEFAULT_SYSTEM_PROMPT))
 	const [entries, setEntries] = useState<ChatEntry[]>(() => restoreMessage(session.getMessages()));
 	const [loginOpen, setLoginOpen] = useState(false);
+	const [loginProvider, setLoginProvider] = useState("openrouter")
 	const [isRunning, setIsRunning] = useState(false);
 	const [approval, setApproval] = useState<ApprovalRequest | null>(null);
 
@@ -327,7 +328,10 @@ export default function App({ initialSession }: AppProps) {
 
 	const context = useMemo(() => ({
 		exit,
-		openLogin: () => setLoginOpen(true),
+		openLogin: (provider: string) => {
+			setLoginProvider(provider);
+			setLoginOpen(true);
+		},
 		newSession: () => {
 			if (running.current) return;
 			// creates new session
@@ -402,9 +406,16 @@ export default function App({ initialSession }: AppProps) {
 	}), [exit, currentModel, session]);
 
 	async function handleLoginSubmit(apiKey: string) {
-		await saveApiKey(apiKey);
-		process.env.OPENROUTER_API = apiKey;
-		setLoginOpen(false);
+		const key = apiKey.trim();
+		if (!key) return;
+
+		try {
+			await saveApiKey(key, loginProvider);
+			setLoginOpen(false);
+			addEntry("info", `API key saved for ${loginProvider}.`);
+		} catch {
+			addEntry("error", "Could not save the API key.");
+		}
 	}
 
 	function handleAbort() {

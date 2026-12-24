@@ -23,7 +23,11 @@ export function LoginPrompt({ onSubmit, onCancel }: { onSubmit: (val: string) =>
 	})
 	return (
 		<Box flexDirection="column" borderStyle="round" borderLeft={false} borderRight={false} borderColor="gray" paddingX={1}>
-			<Text color={"gray"}>Enter openrouter API key:</Text>
-			<Text>{'> '}{apikey}<Text inverse> </Text></Text>
+			<Text color={"gray"}>Enter API key:</Text>
+			<Text>
+				{'> '}
+				{'*'.repeat(apikey.length)}
+				<Text inverse> </Text>
+			</Text>
 		</Box>)
 }

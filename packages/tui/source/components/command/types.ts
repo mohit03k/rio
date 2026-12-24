@@ -9,7 +9,7 @@ export type CommandContext = {
 	// clearChat: () => void
 	// setModel: (id: string) => void
 	// add more for particulate command like open file toggle them or settings etc
-	openLogin: () => void
+	openLogin: (provider: string) => void
 	newSession: () => void
 	selectModel: (v: string) => void
 	compactSession: () => Promise<void>
