@@ -5,6 +5,28 @@ import { join } from "node:path"
 const CONFIG_DIR = join(homedir(), '.rio') // homedir gets the /home/cell path
 const AUTH_PATH = join(CONFIG_DIR, 'auth.json') // home/cell/.rio/auth.json
 
+const PROVIDER_ENV_VARS: Record<string, string> = {
+	openrouter: "OPENROUTER_API",
+	groq: "GROQ_API",
+	nvidia: "NVIDIA_API",
+	google: "GEMINI_API",
+	anthropic: "CLAUDE_API",
+};
+
+export async function loadProviderApiKey(provider: string): Promise<void> {
+	const variable = PROVIDER_ENV_VARS[provider];
+	// Local providers such as Ollama don't need a key.
+	if (!variable || process.env[variable]?.trim()) return;
+
+	const key = (await loadApiKey(provider))?.trim();
+	if (!key) {
+		throw new Error(`Missing API key for ${provider}. Use /login or set ${variable}.`);
+	}
+
+	// Existing provider factories read their keys from process.env.
+	process.env[variable] = key;
+}
+
 export async function saveApiKey(apiKey: string, provider: string = "openrouter") {
 	let auth: Record<string, { type: "api_key"; key: string }> = {};
 

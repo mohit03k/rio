@@ -8,7 +8,7 @@ import { readTool, writeTool, editTool, bashTool, grepTool, findTool, lsTool } f
 import { InputPrompt } from "./components/InputPrompt.js";
 import { InputHistory } from "./components/InputHistory.js";
 import { LoginPrompt } from "./components/LoginPrompt.js";
-import { loadApiKey, saveApiKey } from "./components/utils/auth.js";
+import { loadProviderApiKey, saveApiKey } from "./components/utils/auth.js";
 import { SessionStore } from "core/session/SessionStore";
 import { attachReferences } from "./components/utils/filemenu.js";
 import { DEFAULT_SYSTEM_PROMPT } from "core/agent/systemPrompt"
@@ -169,11 +169,7 @@ export default function App({ initialSession }: AppProps) {
 			});
 			const nextMessages = session.getContextMessages()
 
-			// if not api key in .env. load from homedir .rio/auth.json and set in .env
-			if (!process.env.OPENROUTER_API?.trim()) {
-				const savedKey = await loadApiKey();
-				if (savedKey) process.env.OPENROUTER_API = savedKey;
-			}
+			await loadProviderApiKey(session.header.provider);
 
 			await runLoop({
 				provider: getProvider(session.header.provider),
@@ -339,7 +335,17 @@ export default function App({ initialSession }: AppProps) {
 			setEntries([])
 		},
 		selectModel: (model: string) => {
-			if (running.current || session.getMessages().length > 0) { // if currently running then dont change model
+			if (running.current) {
+				addEntry("info", "Wait for the current run to finish.");
+				return;
+			}
+
+			// if the session is not fresh. the selectModel command shoudnt run and show this warning
+			if (session.getMessages().length > 0) {
+				addEntry(
+					"info",
+					"Model switching isn’t available during a conversation. Use /new, then /model to choose a different model.",
+				);
 				return;
 			}
 			setCurrentModel(model);
@@ -360,6 +366,7 @@ export default function App({ initialSession }: AppProps) {
 			setIsRunning(true);
 			try {
 				session.repairInterruptedTools();
+				await loadProviderApiKey(session.header.provider);
 
 				const messages = session.getContextMessages();
 				const before = estimateTokens(messages);
